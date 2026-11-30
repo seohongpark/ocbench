@@ -197,6 +197,20 @@ class SwitchMjWarpEnv(ManipulationMjWarpEnv):
             prev_button_states=self._gpu_prev_button_states.numpy(),
         )
 
+    def _render_rgba(self, arrays):
+        # Batched version of `SwitchEnv._apply_button_states`.
+        cpu_env = self._cpu_env
+        geom_rgba = np.repeat(cpu_env.model.geom_rgba[None], self._nworld, axis=0)
+        states = arrays['button_states']
+        for i, geom_ids in enumerate(cpu_env._button_geom_ids_list):
+            dropped = states[:, i, None] == cpu_env._dropped_button_state
+            geom_rgba[:, geom_ids] = cpu_env._button_geom_rgba_list[i]
+            geom_rgba[:, geom_ids, 3] = np.where(dropped, 0.0, geom_rgba[:, geom_ids, 3])
+            top_rgba = np.where(states[:, i, None] == 0, cpu_env._colors['blue'], cpu_env._colors['darkgray'])
+            top_id = cpu_env._button_top_geom_ids[i]
+            geom_rgba[:, top_id] = np.where(dropped, geom_rgba[:, top_id], top_rgba)
+        return geom_rgba, None
+
     def compute_success_gpu(self):
         if self._data is None:
             raise ValueError('Call `reset` before computing success.')

@@ -36,6 +36,8 @@ def make(env_name, **kwargs):
     """Make a batched MJWarp environment, or a single CPU environment with a `-cpu-` ID.
 
     MJWarp uses 1024 worlds by default; pass `nworld` to choose the batch size.
+    For visual MJWarp environments, pass `renderer='mjwarp'` to render pixel observations with the MJWarp batch
+    renderer instead of MuJoCo's renderer, and `render_shadows=False` to make it faster without shadows.
     For MJWarp environments, stop each episode after the step limit returned by `parse_env_spec`.
     CPU environments truncate episodes automatically at their time limit.
     """

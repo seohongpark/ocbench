@@ -147,6 +147,11 @@ OCBench also provides several variants of the environments:
 | `visual-block-cpu-single-task1-v0` | No | Yes | Yes |
 | `visual-block-cpu-lite-single-task1-v0` | Yes | Yes | Yes |
 
+For visual MJWarp environments, pass `renderer='mjwarp'` to `ocbench.make` to render all worlds in a batch with the MJWarp ray tracer.
+It is faster than the default MuJoCo renderer, but its images differ slightly from the released visual datasets.
+It also renders semi-transparent geoms as opaque (e.g., the window glass and drawer case in Chamber).
+Pass `render_shadows=False` as well to make it faster at the cost of closeness to the MuJoCo renderer.
+
 ### Datasets
 
 OCBench datasets are hosted on [Hugging Face](https://huggingface.co/datasets/seohongpark/ocbench).

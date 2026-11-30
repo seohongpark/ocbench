@@ -67,6 +67,10 @@ class ManipulationMjWarpEnv:
         self._gpu_gripper_actuator_ids = None
         self._gpu_arm_ctrl_low = None
         self._gpu_arm_ctrl_high = None
+        self.renderer = 'mujoco'  # Pixel observation renderer: 'mujoco' (one world per call) or 'mjwarp' (batched).
+        self.render_shadows = True  # Shadows for the MJWarp renderer; disabling them is faster.
+        self._render_context = None
+        self._render_pixels = None
 
     @property
     def nworld(self) -> int:
@@ -676,11 +680,82 @@ class ManipulationMjWarpEnv:
             world_ids = range(self._nworld)
         if arrays is None:
             arrays = self._get_arrays()
+        if self.renderer == 'mjwarp':
+            return self._render_pixels_mjwarp(arrays)[np.asarray(world_ids, dtype=int)]
         images = []
         for world_id in world_ids:
             self.copy_world_to_cpu_env(world_id, arrays=arrays)
             images.append(self._cpu_env.get_pixel_observation())
         return np.stack(images)
+
+    def _render_rgba(self, arrays):
+        """Return per-world (geom_rgba, mat_rgba) for state-dependent colors, or None to use the model colors."""
+        return None, None
+
+    def _render_pixels_mjwarp(self, arrays):
+        wp = self._wp
+        cpu_env = self._cpu_env
+        cameras = cpu_env._pixel_cameras or ('front_pixels',)
+        width, height = cpu_env._render_width, cpu_env._render_height
+        device = self._data.qpos.device
+        if self._render_context is None:
+            camera_ids = [cpu_env.model.camera(camera).id for camera in cameras]
+            rc = self._mjw.create_render_context(
+                cpu_env.model,
+                nworld=self._nworld,
+                cam_res=(width, height),
+                render_rgb=True,
+                render_depth=False,
+                cam_active=camera_ids,
+                use_shadows=self.render_shadows,
+                render_skybox=True,
+                use_fast_math=False,  # Fast math renders some mesh pixels black.
+            )
+            # Match MuJoCo's OpenGL renderer:
+            # - Start rays at the near plane, so nearby geoms (e.g., arm links close to the wrist camera) are clipped.
+            #   This uses the per-ray origin offset that mujoco_warp applies when `has_orthographic_camera` is set; it
+            #   must be set before the first `render` call, which builds the render kernel.
+            rays = rc.ray.numpy()
+            rc.ray_offset = wp.array(rays * (rc.znear / -rays[:, 2:]), dtype=wp.vec3, device=device)
+            rc.has_orthographic_camera = True
+            # - OpenGL ignores spot cutoffs in (90, 180), which makes such spotlights point lights.
+            cutoff = self._model.light_cutoff.numpy()
+            exponent = self._model.light_exponent.numpy()
+            point_lights = (cutoff > 90) & (cutoff < 180)
+            cutoff[point_lights] = 180.0
+            exponent[point_lights] = 0.0
+            self._model.light_cutoff = wp.array(cutoff, dtype=float, device=device)
+            self._model.light_exponent = wp.array(exponent, dtype=float, device=device)
+            self._render_context = rc
+            self._render_pixels = wp.empty(
+                (self._nworld * len(cameras), height, width, 3), dtype=wp.uint8, device=device
+            )
+
+        geom_rgba, mat_rgba = self._render_rgba(arrays)
+        if geom_rgba is not None:
+            self._model.geom_rgba = wp.array(geom_rgba.astype(np.float32), dtype=wp.vec4, device=device)
+        if mat_rgba is not None:
+            self._model.mat_rgba = wp.array(mat_rgba.astype(np.float32), dtype=wp.vec4, device=device)
+
+        # `mjw.step` can leave kinematics one substep behind `qpos`; render from fresh kinematics in the IK scratch data.
+        data = self._ik_data
+        wp.copy(data.qpos, self._data.qpos)
+        if self._data.mocap_pos.shape[1] > 0:
+            wp.copy(data.mocap_pos, self._data.mocap_pos)
+            wp.copy(data.mocap_quat, self._data.mocap_quat)
+        self._mjw.kinematics(self._model, data)
+        self._mjw.camlight(self._model, data)
+        self._mjw.refit_bvh(self._model, data, self._render_context)
+        self._mjw.render(self._model, data, self._render_context)
+        wp.launch(
+            self._ik_kernels.unpack_rgb,
+            dim=(self._nworld, len(cameras), width * height),
+            inputs=[self._render_context.rgb_data, self._render_context.rgb_adr],
+            outputs=[self._render_pixels],
+            device=device,
+        )
+        pixels = self._render_pixels.numpy().reshape(self._nworld, len(cameras), height, width, 3)
+        return pixels if cpu_env._pixel_cameras is not None else pixels[:, 0]
 
     def render_world(self, world_id: int = 0, *args, **kwargs):
         self.copy_world_to_cpu_env(world_id)
