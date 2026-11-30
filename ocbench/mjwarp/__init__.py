@@ -5,6 +5,18 @@ MAX_PLAN_KEYS = 16
 
 
 def make_env(family, env_kwargs, nworld):
+    env_kwargs = dict(env_kwargs)
+    renderer = env_kwargs.pop('renderer', 'mujoco')
+    if renderer not in ('mujoco', 'mjwarp'):
+        raise ValueError(f'Unsupported renderer: {renderer}.')
+    render_shadows = env_kwargs.pop('render_shadows', True)
+    env = _make_env(family, env_kwargs, nworld)
+    env.renderer = renderer
+    env.render_shadows = render_shadows
+    return env
+
+
+def _make_env(family, env_kwargs, nworld):
     if family == 'block':
         from ocbench.mjwarp.envs.block import BlockMjWarpEnv
 

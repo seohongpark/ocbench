@@ -318,6 +318,19 @@ class ChamberMjWarpEnv(ManipulationMjWarpEnv):
             target_window_pos=self._gpu_target_window_pos.numpy(),
         )
 
+    def _render_rgba(self, arrays):
+        # Batched version of the colors set in `ChamberEnv._apply_button_states`.
+        cpu_env = self._cpu_env
+        model = cpu_env.model
+        geom_rgba = np.repeat(model.geom_rgba[None], self._nworld, axis=0)
+        mat_rgba = np.repeat(model.mat_rgba[None], self._nworld, axis=0)
+        colors = np.where(arrays['button_states'][..., None] == 0, cpu_env._colors['red'], cpu_env._colors['white'])
+        for i, geom_ids in enumerate(cpu_env._button_geom_ids_list):
+            geom_rgba[:, geom_ids] = colors[:, i, None]
+        mat_rgba[:, model.material('drawer_handle').id] = colors[:, 0]
+        mat_rgba[:, model.material('window_handle').id] = colors[:, 1]
+        return geom_rgba, mat_rgba
+
     def compute_success_gpu(self):
         if self._data is None:
             raise ValueError('Call `reset` before computing success.')

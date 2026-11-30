@@ -305,3 +305,19 @@ def compact_field(
     world_id = world_start + local_world_id
     if step < lengths[world_id]:
         output[offsets[local_world_id] + step, col] = float(values[step * nworld + world_id, col])
+
+
+@wp.kernel
+def unpack_rgb(
+    rgb_data: wp.array2d[wp.uint32],
+    rgb_adr: wp.array(dtype=int),
+    pixels: wp.array4d[wp.uint8],
+):
+    world_id, camera, pixel = wp.tid()
+    value = rgb_data[world_id, rgb_adr[camera] + pixel]
+    image = world_id * rgb_adr.shape[0] + camera
+    row = pixel // pixels.shape[2]
+    col = pixel % pixels.shape[2]
+    pixels[image, row, col, 0] = wp.uint8((value >> wp.uint32(16)) & wp.uint32(0xFF))
+    pixels[image, row, col, 1] = wp.uint8((value >> wp.uint32(8)) & wp.uint32(0xFF))
+    pixels[image, row, col, 2] = wp.uint8(value & wp.uint32(0xFF))

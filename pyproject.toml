@@ -36,7 +36,7 @@ dev = [
     "ruff",
 ]
 mjwarp = [
-    "mujoco-warp",
+    "mujoco-warp >= 4.0.1",
 ]
 all = [
     "ocbench[train,dev,mjwarp]",
